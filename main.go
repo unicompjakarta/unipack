@@ -89,6 +89,8 @@ func main() {
     app.Get("/admin/consultations", cmsHandler.GetConsultations)
 	app.Put("/admin/consultations/:id/status", cmsHandler.UpdateConsultationStatus)
     app.Delete("/admin/consultations/:id", cmsHandler.DeleteConsultation)
+	app.Put("/admin/consultations/:id", cmsHandler.UpdateConsultation)
+
 
 	// ==================== APP ROUTING REGISTRATION ====================
 	

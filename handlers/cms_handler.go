@@ -39,6 +39,16 @@ type ConsultationRequest struct {
 	Source     string `json:"source" binding:"required"`      // "cekharga"
 }
 
+type UpdateConsultationRequest struct {
+	Name       string `json:"name"`
+	WhatsApp   string `json:"whatsapp"`
+	Brand      string `json:"brand"`
+	LaptopType string `json:"laptop_type"`
+	Complaint  string `json:"complaint"`
+	Source     string `json:"source"`
+	Status     string `json:"status"`
+}
+
 func NewCMSHandler(db *gorm.DB) *CMSHandler {
 	return &CMSHandler{DB: db}
 }
@@ -1106,7 +1116,7 @@ func (h *CMSHandler) GetConsultations(c *fiber.Ctx) error {
     })
 }
 
-// 1. Handler untuk update status konsultasi
+//1. Handler untuk update status konsultasi - Ini yang lama Oke
 func (h *CMSHandler) UpdateConsultationStatus(c *fiber.Ctx) error {
 	id := c.Params("id")
 	
@@ -1125,6 +1135,275 @@ func (h *CMSHandler) UpdateConsultationStatus(c *fiber.Ctx) error {
 
 	return c.JSON(fiber.Map{"message": "Status berhasil diperbarui"})
 }
+
+func (h *CMSHandler) UpdateConsultation(c *fiber.Ctx) error {
+	id := c.Params("id")
+
+	var req UpdateConsultationRequest
+	if err := c.BodyParser(&req); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"success": false,
+			"message": "Format request tidak valid",
+		})
+	}
+
+	var consultation models.Consultation
+	if err := h.DB.Preload("Customer").Preload("LaptopType.Brand").Preload("Symptom").First(&consultation, id).Error; err != nil {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
+			"success": false,
+			"message": "Data konsultasi tidak ditemukan",
+		})
+	}
+
+	// 1. Update Customer sesuai consultation.CustomerID
+	if consultation.CustomerID != 0 {
+		customerUpdates := map[string]interface{}{}
+		trimmedName := strings.TrimSpace(req.Name)
+		trimmedWA := strings.TrimSpace(req.WhatsApp)
+
+		if trimmedName != "" {
+			customerUpdates["name"] = trimmedName
+		}
+
+		if trimmedWA != "" && trimmedWA != consultation.Customer.WhatsApp {
+			var existingCustomer models.Customer
+			if err := h.DB.Where("whats_app = ? AND id <> ?", trimmedWA, consultation.CustomerID).First(&existingCustomer).Error; err == nil {
+				return c.Status(fiber.StatusConflict).JSON(fiber.Map{
+					"success": false,
+					"message": "Nomor WhatsApp sudah terdaftar pada customer lain",
+				})
+			}
+			customerUpdates["whats_app"] = trimmedWA
+		}
+
+		if len(customerUpdates) > 0 {
+			if err := h.DB.Model(&models.Customer{}).Where("id = ?", consultation.CustomerID).Updates(customerUpdates).Error; err != nil {
+				return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+					"success": false,
+					"message": "Gagal memperbarui data customer: " + err.Error(),
+				})
+			}
+		}
+	}
+
+	// 2. Update Brand & Type pada record yang sudah ada (tanpa menambah row baru jika sudah punya relasi)
+	consultationUpdates := map[string]interface{}{
+		"complaint": strings.TrimSpace(req.Complaint),
+	}
+	if strings.TrimSpace(req.Source) != "" {
+		consultationUpdates["source"] = strings.TrimSpace(req.Source)
+	}
+	if strings.TrimSpace(req.Status) != "" {
+		consultationUpdates["status"] = strings.TrimSpace(req.Status)
+	}
+
+	trimmedBrand := strings.TrimSpace(req.Brand)
+	trimmedType := strings.TrimSpace(req.LaptopType)
+
+	if trimmedBrand != "" && trimmedBrand != "-" {
+		typeVal := trimmedType
+		if typeVal == "" {
+			typeVal = "-"
+		}
+
+		// Cek apakah nama brand yang baru sudah ada di tabel laptop_brands
+		var existingBrand models.LaptopBrand
+		errBrand := h.DB.Where("LOWER(TRIM(name)) = LOWER(?)", trimmedBrand).First(&existingBrand).Error
+
+		if consultation.LaptopTypeID != nil && *consultation.LaptopTypeID != 0 && consultation.LaptopType != nil {
+			targetBrandID := consultation.LaptopType.BrandID
+
+			if errBrand == nil {
+				// Jika nama brand cocok dengan brand lain yang sudah ada di DB, arahkan ke ID brand tersebut
+				targetBrandID = existingBrand.ID
+			} else if targetBrandID != 0 {
+				// Jika nama brand baru (misal "ASUS 768"), UPDATE langsung nama brand pada ID lama milik konsultasi ini
+				if err := h.DB.Model(&models.LaptopBrand{}).
+					Where("id = ?", targetBrandID).
+					Update("name", trimmedBrand).Error; err != nil {
+					return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+						"success": false,
+						"message": "Gagal memperbarui nama brand: " + err.Error(),
+					})
+				}
+			}
+
+			// Update langsung baris laptop_types pada ID lama (misal id = 8)
+			if err := h.DB.Model(&models.LaptopType{}).
+				Where("id = ?", *consultation.LaptopTypeID).
+				Updates(map[string]interface{}{
+					"brand_id": targetBrandID,
+					"type":     typeVal,
+				}).Error; err != nil {
+				return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+					"success": false,
+					"message": "Gagal memperbarui tipe laptop: " + err.Error(),
+				})
+			}
+
+			consultationUpdates["laptop_type_id"] = *consultation.LaptopTypeID
+		} else {
+			// Fallback jika data lama belum punya laptop_type_id sama sekali
+			if errBrand != nil {
+				existingBrand = models.LaptopBrand{
+					Name:  trimmedBrand,
+					Image: "",
+				}
+				if err := h.DB.Create(&existingBrand).Error; err != nil {
+					return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+						"success": false,
+						"message": "Gagal menyimpan brand laptop",
+					})
+				}
+			}
+
+			var laptopType models.LaptopType
+			if err := h.DB.Where("brand_id = ? AND LOWER(TRIM(type)) = LOWER(?)", existingBrand.ID, typeVal).First(&laptopType).Error; err != nil {
+				laptopType = models.LaptopType{
+					BrandID: existingBrand.ID,
+					Type:    typeVal,
+					Images:  "[]",
+				}
+				if err := h.DB.Create(&laptopType).Error; err != nil {
+					return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+						"success": false,
+						"message": "Gagal menyimpan tipe laptop",
+					})
+				}
+			}
+			consultationUpdates["laptop_type_id"] = laptopType.ID
+		}
+	}
+
+	// 3. Update baris consultations sesuai ID
+	if err := h.DB.Model(&models.Consultation{}).Where("id = ?", consultation.ID).Updates(consultationUpdates).Error; err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"success": false,
+			"message": "Gagal memperbarui data konsultasi",
+		})
+	}
+
+	var updatedConsultation models.Consultation
+	h.DB.Preload("Customer").Preload("LaptopType.Brand").Preload("Symptom").First(&updatedConsultation, consultation.ID)
+
+	return c.JSON(fiber.Map{
+		"success": true,
+		"message": "Data konsultasi berhasil diperbarui",
+		"data":    updatedConsultation,
+	})
+}
+// func (h *CMSHandler) UpdateConsultation(c *fiber.Ctx) error {
+// 	id := c.Params("id")
+
+// 	var req UpdateConsultationRequest
+// 	if err := c.BodyParser(&req); err != nil {
+// 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+// 			"success": false,
+// 			"message": "Format request tidak valid",
+// 		})
+// 	}
+
+// 	var consultation models.Consultation
+// 	if err := h.DB.Preload("Customer").Preload("LaptopType.Brand").Preload("Symptom").First(&consultation, id).Error; err != nil {
+// 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
+// 			"success": false,
+// 			"message": "Data konsultasi tidak ditemukan",
+// 		})
+// 	}
+
+// 	// 1. Update data Customer terkait (cek uniqueIndex pada whats_app)
+// 	if consultation.CustomerID != 0 {
+// 		customerUpdates := map[string]interface{}{}
+// 		trimmedName := strings.TrimSpace(req.Name)
+// 		trimmedWA := strings.TrimSpace(req.WhatsApp)
+
+// 		if trimmedName != "" {
+// 			customerUpdates["name"] = trimmedName
+// 		}
+
+// 		if trimmedWA != "" && trimmedWA != consultation.Customer.WhatsApp {
+// 			var existingCustomer models.Customer
+// 			err := h.DB.Where("whats_app = ? AND id <> ?", trimmedWA, consultation.CustomerID).First(&existingCustomer).Error
+// 			if err == nil {
+// 				return c.Status(fiber.StatusConflict).JSON(fiber.Map{
+// 					"success": false,
+// 					"message": "Nomor WhatsApp sudah terdaftar pada customer lain",
+// 				})
+// 			}
+// 			customerUpdates["whats_app"] = trimmedWA
+// 		}
+
+// 		if len(customerUpdates) > 0 {
+// 			if err := h.DB.Model(&models.Customer{}).Where("id = ?", consultation.CustomerID).Updates(customerUpdates).Error; err != nil {
+// 				return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+// 					"success": false,
+// 					"message": "Gagal memperbarui data customer: " + err.Error(),
+// 				})
+// 			}
+// 		}
+// 	}
+
+// 	// 2. Cari atau buat LaptopBrand & LaptopType tanpa mengubah data Consultation lain
+// 	trimmedBrand := strings.TrimSpace(req.Brand)
+// 	trimmedType := strings.TrimSpace(req.LaptopType)
+// 	var laptopTypeIDPtr *uint
+
+// 	if trimmedBrand != "" && trimmedBrand != "-" {
+// 		var brand models.LaptopBrand
+// 		// Hanya pakai brand yang sudah ada di tabel laptop_brands, jangan Create row baru
+// 		if err := h.DB.Where("LOWER(TRIM(name)) = LOWER(?)", trimmedBrand).First(&brand).Error; err == nil {
+// 			if trimmedType == "" {
+// 				trimmedType = "-"
+// 			}
+
+// 			var laptopType models.LaptopType
+// 			if err := h.DB.Where("brand_id = ? AND LOWER(TRIM(type)) = LOWER(?)", brand.ID, trimmedType).First(&laptopType).Error; err != nil {
+// 				laptopType = models.LaptopType{
+// 					BrandID: brand.ID,
+// 					Type:    trimmedType,
+// 					Images:  "[]",
+// 				}
+// 				if err := h.DB.Create(&laptopType).Error; err != nil {
+// 					return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+// 						"success": false,
+// 						"message": "Gagal menyimpan tipe laptop",
+// 					})
+// 				}
+// 			}
+
+// 			idCopy := laptopType.ID
+// 			laptopTypeIDPtr = &idCopy
+// 		}
+// 	}
+
+// 	// 3. Update hanya record consultation sesuai id pada parameter URL
+// 	consultationUpdates := map[string]interface{}{
+// 		"complaint":      strings.TrimSpace(req.Complaint),
+// 		"laptop_type_id": laptopTypeIDPtr,
+// 	}
+// 	if strings.TrimSpace(req.Source) != "" {
+// 		consultationUpdates["source"] = strings.TrimSpace(req.Source)
+// 	}
+// 	if strings.TrimSpace(req.Status) != "" {
+// 		consultationUpdates["status"] = strings.TrimSpace(req.Status)
+// 	}
+
+// 	if err := h.DB.Model(&models.Consultation{}).Where("id = ?", consultation.ID).Updates(consultationUpdates).Error; err != nil {
+// 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+// 			"success": false,
+// 			"message": "Gagal memperbarui data konsultasi",
+// 		})
+// 	}
+
+// 	var updatedConsultation models.Consultation
+// 	h.DB.Preload("Customer").Preload("LaptopType.Brand").Preload("Symptom").First(&updatedConsultation, consultation.ID)
+
+// 	return c.JSON(fiber.Map{
+// 		"success": true,
+// 		"message": "Data konsultasi berhasil diperbarui",
+// 		"data":    updatedConsultation,
+// 	})
+// }
 
 // 2. Handler untuk menghapus data konsultasi
 func (h *CMSHandler) DeleteConsultation(c *fiber.Ctx) error {
