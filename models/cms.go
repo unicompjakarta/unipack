@@ -151,13 +151,14 @@ type Consultation struct {
     Customer     Customer       `gorm:"foreignKey:CustomerID" json:"customer"`
     LaptopTypeID *uint          `json:"laptop_type_id"` // nullable jika tipe dimasukkan manual string
     LaptopType   *LaptopType    `gorm:"foreignKey:LaptopTypeID" json:"laptop_type"`
+	Brand        string         `gorm:"type:varchar(150);default:'';not null" json:"brand"`
 
 	SymptomID    *uint          `json:"symptom_id"`     // Nullable jika konsultasi umum tanpa lewat simulator harga
 	Symptom      *Symptom       `gorm:"foreignKey:SymptomID" json:"symptom"`
 
 	
     Complaint    string         `gorm:"type:text;not null" json:"complaint"`
-    Source       string         `gorm:"type:varchar(20);default:'konsultasi';not null" json:"source"` // 'konsultasi' | 'cekharga'
+    Source       string         `gorm:"type:varchar(60);default:'konsultasi';not null" json:"source"` // 'konsultasi' | 'cekharga'
     Status       string         `gorm:"type:varchar(20);default:'PENDING';not null" json:"status"`
     CreatedAt    time.Time      `json:"created_at"`
     UpdatedAt    time.Time      `json:"updated_at"`
