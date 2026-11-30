@@ -182,6 +182,7 @@ type Symptom struct {
 	CategoryID uint           `gorm:"not null" json:"category_id"`
 	Category   Category       `gorm:"foreignKey:CategoryID" json:"category"`
 	Name       string         `gorm:"type:varchar(255);not null" json:"name"`
+	Description string         `gorm:"type:text" json:"description"`
 	MinPrice   float64        `gorm:"type:decimal(15,2);not null" json:"min_price"`
 	MaxPrice   float64        `gorm:"type:decimal(15,2);not null" json:"max_price"`
 	Duration   string         `gorm:"type:varchar(100);default:'1 - 3 Hari'" json:"duration"`
