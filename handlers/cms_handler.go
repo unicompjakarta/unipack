@@ -1351,6 +1351,108 @@ func (h *CMSHandler) DeleteConsultation(c *fiber.Ctx) error {
 
 
 //cek harga
+// func (h *CMSHandler) CreatePublicConsultation(c *fiber.Ctx) error {
+// 	var req ConsultationRequest
+// 	if err := c.BodyParser(&req); err != nil {
+// 		return c.Status(400).JSON(fiber.Map{"error": "Format data tidak valid"})
+// 	}
+
+// 	// 👥 3. LOGIC FIND OR CREATE CUSTOMER
+// 	var customer struct {
+// 		ID       uint   `gorm:"column:id"`
+// 		Name     string `gorm:"column:name"`
+// 		WhatsApp string `gorm:"column:whats_app"`
+// 	}
+	
+// 	err := h.DB.Table("customers").Where("whats_app = ?", req.WhatsApp).Limit(1).Find(&customer).Error
+// 	if err != nil || customer.ID == 0 {
+// 		newCustomer := map[string]interface{}{
+// 			"name":       req.Name,
+// 			"whats_app":  req.WhatsApp,
+// 			"created_at": time.Now(),
+// 			"updated_at": time.Now(),
+// 		}
+// 		if err := h.DB.Table("customers").Create(&newCustomer).Error; err != nil {
+// 			return c.Status(500).JSON(fiber.Map{"error": "Gagal menyimpan data customer baru: " + err.Error()})
+// 		}
+// 		h.DB.Table("customers").Where("whats_app = ?", req.WhatsApp).Limit(1).Find(&customer)
+// 	}
+
+// 	// 🏷️ 4a. RESOLVE BRAND ID
+// 	var brand struct {
+// 		ID uint `gorm:"column:id"`
+// 	}
+// 	if req.Brand != "" {
+// 		h.DB.Table("brands").Where("name LIKE ?", "%"+req.Brand+"%").Limit(1).Find(&brand)
+// 	}
+// 	if brand.ID == 0 {
+// 		brand.ID = 1 
+// 	}
+
+// 	// 💻 4b. LOGIC FIND OR CREATE LAPTOP TYPE
+// 	var lType struct {
+// 		ID   uint   `gorm:"column:id"`
+// 		Type string `gorm:"column:type"`
+// 	}
+	
+// 	if req.LaptopType == "" {
+// 		req.LaptopType = "Universal / Custom"
+// 	}
+
+// 	err = h.DB.Table("laptop_types").Where("type = ?", req.LaptopType).Limit(1).Find(&lType).Error
+// 	if err != nil || lType.ID == 0 {
+// 		newType := map[string]interface{}{
+// 			"brand_id": brand.ID,
+// 			"type":     req.LaptopType,
+// 			"images":   "[]",
+// 		}
+// 		if err := h.DB.Table("laptop_types").Create(&newType).Error; err != nil {
+// 			return c.Status(500).JSON(fiber.Map{"error": "Gagal menyimpan master tipe laptop baru: " + err.Error()})
+// 		}
+// 		h.DB.Table("laptop_types").Where("type = ?", req.LaptopType).Limit(1).Find(&lType)
+// 	}
+
+// 	// 🔍 5. SEARCH SYMPTOM ID (MENCARI GEJALA)
+// 	var symptom struct {
+// 		ID uint `gorm:"column:id"`
+// 	}
+// 	if req.Symptom != "" {
+// 		// Mencari ID gejala berdasarkan string yang dikirim (misal: "matot")
+// 		h.DB.Table("symptoms").Where("name LIKE ?", "%"+req.Symptom+"%").Limit(1).Find(&symptom)
+// 	}
+
+// 	// Proteksi akhir memastikan ID relasi valid sebelum ke consultations
+// 	if customer.ID == 0 || lType.ID == 0 {
+// 		return c.Status(500).JSON(fiber.Map{"error": "Relasi data Customer atau Tipe Laptop gagal dibuat dengan benar"})
+// 	}
+
+// 	// 📝 6. INSERT DATA KONSULTASI / CEK HARGA
+// 	consultation := map[string]interface{}{
+// 		"customer_id":    customer.ID,
+// 		"laptop_type_id": lType.ID,
+// 		"complaint":      req.Complaint,
+// 		"source":         req.Source,
+// 		"status":         "PENDING",
+// 		"created_at":     time.Now(),
+// 		"updated_at":     time.Now(),
+// 	}
+
+// 	// 🌟 ISI SYMPTOM ID JIKA DITEMUKAN
+// 	if symptom.ID != 0 {
+// 		consultation["symptom_id"] = symptom.ID
+// 	} else {
+// 		consultation["symptom_id"] = nil // Tetap aman jika gejala tidak match di master data
+// 	}
+
+// 	if err := h.DB.Table("consultations").Create(&consultation).Error; err != nil {
+// 		return c.Status(500).JSON(fiber.Map{"error": "Gagal menyimpan data estimasi biaya: " + err.Error()})
+// 	}
+
+// 	return c.JSON(fiber.Map{
+// 		"success": true,
+// 		"message": "Data cek harga berhasil masuk database dengan Symptom ID, Bos!",
+// 	})
+// }
 func (h *CMSHandler) CreatePublicConsultation(c *fiber.Ctx) error {
 	var req ConsultationRequest
 	if err := c.BodyParser(&req); err != nil {
@@ -1363,7 +1465,7 @@ func (h *CMSHandler) CreatePublicConsultation(c *fiber.Ctx) error {
 		Name     string `gorm:"column:name"`
 		WhatsApp string `gorm:"column:whats_app"`
 	}
-	
+
 	err := h.DB.Table("customers").Where("whats_app = ?", req.WhatsApp).Limit(1).Find(&customer).Error
 	if err != nil || customer.ID == 0 {
 		newCustomer := map[string]interface{}{
@@ -1378,58 +1480,28 @@ func (h *CMSHandler) CreatePublicConsultation(c *fiber.Ctx) error {
 		h.DB.Table("customers").Where("whats_app = ?", req.WhatsApp).Limit(1).Find(&customer)
 	}
 
-	// 🏷️ 4a. RESOLVE BRAND ID
-	var brand struct {
-		ID uint `gorm:"column:id"`
-	}
-	if req.Brand != "" {
-		h.DB.Table("brands").Where("name LIKE ?", "%"+req.Brand+"%").Limit(1).Find(&brand)
-	}
-	if brand.ID == 0 {
-		brand.ID = 1 
-	}
-
-	// 💻 4b. LOGIC FIND OR CREATE LAPTOP TYPE
-	var lType struct {
-		ID   uint   `gorm:"column:id"`
-		Type string `gorm:"column:type"`
-	}
+	// 🏷️ 4a. RESOLVE BRAND NAME
+	brandName := strings.TrimSpace(req.Brand)
 	
-	if req.LaptopType == "" {
-		req.LaptopType = "Universal / Custom"
-	}
-
-	err = h.DB.Table("laptop_types").Where("type = ?", req.LaptopType).Limit(1).Find(&lType).Error
-	if err != nil || lType.ID == 0 {
-		newType := map[string]interface{}{
-			"brand_id": brand.ID,
-			"type":     req.LaptopType,
-			"images":   "[]",
-		}
-		if err := h.DB.Table("laptop_types").Create(&newType).Error; err != nil {
-			return c.Status(500).JSON(fiber.Map{"error": "Gagal menyimpan master tipe laptop baru: " + err.Error()})
-		}
-		h.DB.Table("laptop_types").Where("type = ?", req.LaptopType).Limit(1).Find(&lType)
-	}
 
 	// 🔍 5. SEARCH SYMPTOM ID (MENCARI GEJALA)
 	var symptom struct {
 		ID uint `gorm:"column:id"`
 	}
 	if req.Symptom != "" {
-		// Mencari ID gejala berdasarkan string yang dikirim (misal: "matot")
 		h.DB.Table("symptoms").Where("name LIKE ?", "%"+req.Symptom+"%").Limit(1).Find(&symptom)
 	}
 
-	// Proteksi akhir memastikan ID relasi valid sebelum ke consultations
-	if customer.ID == 0 || lType.ID == 0 {
-		return c.Status(500).JSON(fiber.Map{"error": "Relasi data Customer atau Tipe Laptop gagal dibuat dengan benar"})
+	if customer.ID == 0 {
+		return c.Status(500).JSON(fiber.Map{"error": "Relasi data Customer gagal dibuat dengan benar"})
 	}
 
-	// 📝 6. INSERT DATA KONSULTASI / CEK HARGA
+	// 📝 6. INSERT DATA KONSULTASI / CEK HARGA LANGSUNG KE consultations
 	consultation := map[string]interface{}{
 		"customer_id":    customer.ID,
-		"laptop_type_id": lType.ID,
+		"laptop_type_id": nil,
+		"laptop_type":    req.LaptopType,
+		"brand":          brandName,
 		"complaint":      req.Complaint,
 		"source":         req.Source,
 		"status":         "PENDING",
@@ -1437,11 +1509,10 @@ func (h *CMSHandler) CreatePublicConsultation(c *fiber.Ctx) error {
 		"updated_at":     time.Now(),
 	}
 
-	// 🌟 ISI SYMPTOM ID JIKA DITEMUKAN
 	if symptom.ID != 0 {
 		consultation["symptom_id"] = symptom.ID
 	} else {
-		consultation["symptom_id"] = nil // Tetap aman jika gejala tidak match di master data
+		consultation["symptom_id"] = nil
 	}
 
 	if err := h.DB.Table("consultations").Create(&consultation).Error; err != nil {
@@ -1450,7 +1521,7 @@ func (h *CMSHandler) CreatePublicConsultation(c *fiber.Ctx) error {
 
 	return c.JSON(fiber.Map{
 		"success": true,
-		"message": "Data cek harga berhasil masuk database dengan Symptom ID, Bos!",
+		"message": "Data cek harga berhasil masuk database, Bos!",
 	})
 }
 
