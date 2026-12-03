@@ -2096,22 +2096,52 @@ func (h *CMSHandler) DeleteProduct(c *fiber.Ctx) error {
 
 
 //Switch ON / OFF SECTION
+// func (h *CMSHandler) GetProductSectionStatus(c *fiber.Ctx) error {
+//     var setting models.AppSetting
+    
+//     // Tambahkan backtick pada `key` di dalam query Where
+//     err := h.DB.Table("app_settings").Where("`key` = ?", "show_product_section").First(&setting).Error
+    
+//     if err != nil {
+//         // Jika belum ada datanya di DB, default ke true
+//         return c.JSON(fiber.Map{"success": true, "data": true})
+//     }
+    
+//     return c.JSON(fiber.Map{
+//         "success": true, 
+//         "data":    setting.Value == "true",
+//     })
+// } ini jalan
 func (h *CMSHandler) GetProductSectionStatus(c *fiber.Ctx) error {
-    var setting models.AppSetting
-    
-    // Tambahkan backtick pada `key` di dalam query Where
-    err := h.DB.Table("app_settings").Where("`key` = ?", "show_product_section").First(&setting).Error
-    
-    if err != nil {
-        // Jika belum ada datanya di DB, default ke true
-        return c.JSON(fiber.Map{"success": true, "data": true})
-    }
-    
-    return c.JSON(fiber.Map{
-        "success": true, 
-        "data":    setting.Value == "true",
-    })
+	var setting models.AppSetting
+
+	// .Find() tidak menghasilkan ErrRecordNotFound saat rows:0
+	err := h.DB.Table("app_settings").
+		Where("`key` = ?", "show_product_section").
+		Limit(1).
+		Find(&setting).Error
+
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"success": false,
+			"message": "Gagal mengambil pengaturan produk",
+		})
+	}
+
+	// Jika belum ada di DB, default ke true
+	if setting.Key == "" {
+		return c.JSON(fiber.Map{
+			"success": true,
+			"data":    true,
+		})
+	}
+
+	return c.JSON(fiber.Map{
+		"success": true,
+		"data":    setting.Value == "true",
+	})
 }
+
 
 func (h *CMSHandler) UpdateProductSectionStatus(c *fiber.Ctx) error {
     type Request struct {
